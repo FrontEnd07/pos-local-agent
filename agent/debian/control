@@ -1,0 +1,8 @@
+Package: odoo-pos-agent
+Version: 0.1.0
+Section: misc
+Priority: optional
+Architecture: amd64
+Maintainer: POS Operations <ops@example.invalid>
+Description: Durable SQLite outbox for Odoo Point of Sale
+ Stores paid POS orders locally and synchronizes them with Odoo when online.

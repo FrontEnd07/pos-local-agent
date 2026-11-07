@@ -1,0 +1,19 @@
+# Go build output and local development state
+/agent/dist/
+/agent/odoo-pos-agent
+/agent/config.dev.json
+
+# SQLite queues must never be committed
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+# Python/Odoo caches
+__pycache__/
+*.py[cod]
+
+# Editor and OS files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
