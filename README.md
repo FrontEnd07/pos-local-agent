@@ -42,6 +42,8 @@ make deb VERSION=0.1.0
 The browser never receives the shared secret. Do not commit real device
 configuration, SQLite databases, Odoo databases, or generated `.deb` files.
 
+Russian quick-start: [docs/installation-ru.md](docs/installation-ru.md).
+
 ## Status
 
 This is an MVP intended for pilot testing. The existing Odoo POS offline mode
