@@ -1,6 +1,8 @@
 {
   "listen_address": "127.0.0.1:17861",
   "database_path": "/var/lib/odoo-pos-agent/outbox.sqlite",
+  "cache_directory": "/var/lib/odoo-pos-agent/pos-cache",
+  "pos_start_path": "/pos/ui/1/login",
   "central_url": "https://odoo.example.internal",
   "agent_id": "store-001-pos-001",
   "shared_secret": "replace-during-device-registration",

@@ -10,6 +10,7 @@ import (
 
 	"github.com/FrontEnd07/pos-local-agent/agent/internal/config"
 	"github.com/FrontEnd07/pos-local-agent/agent/internal/domain"
+	"github.com/FrontEnd07/pos-local-agent/agent/internal/proxycache"
 	"github.com/FrontEnd07/pos-local-agent/agent/internal/store"
 )
 
@@ -17,10 +18,15 @@ type Server struct {
 	cfg     config.Config
 	store   *store.Store
 	trigger func()
+	proxy   *proxycache.Proxy
 }
 
-func New(cfg config.Config, s *store.Store, trigger func()) *Server {
-	return &Server{cfg: cfg, store: s, trigger: trigger}
+func New(cfg config.Config, s *store.Store, trigger func()) (*Server, error) {
+	proxy, err := proxycache.NewProxy(cfg.CentralURL, cfg.CacheDirectory)
+	if err != nil {
+		return nil, err
+	}
+	return &Server{cfg: cfg, store: s, trigger: trigger, proxy: proxy}, nil
 }
 
 func (s *Server) Run(ctx context.Context) error {
@@ -28,6 +34,7 @@ func (s *Server) Run(ctx context.Context) error {
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("GET /v1/queue", s.queue)
 	mux.HandleFunc("POST /v1/orders", s.orders)
+	mux.Handle("/", s.proxy)
 	httpServer := &http.Server{Addr: s.cfg.ListenAddress, Handler: s.cors(mux), ReadHeaderTimeout: 5 * time.Second}
 	ln, err := net.Listen("tcp", s.cfg.ListenAddress)
 	if err != nil {
@@ -67,7 +74,12 @@ func (s *Server) cors(next http.Handler) http.Handler {
 }
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":             true,
+		"central_online": s.proxy.Online(),
+		"cache_entries":  s.proxy.CacheEntries(),
+		"pos_start_path": s.cfg.POSStartPath,
+	})
 }
 func (s *Server) queue(w http.ResponseWriter, r *http.Request) {
 	counts, err := s.store.Counts(r.Context())

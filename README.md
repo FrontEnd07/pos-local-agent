@@ -1,16 +1,17 @@
 # POS Local Agent для Odoo 20
 
 Необязательное расширение для Odoo POS. Оно добавляет на Linux-моноблоке
-локальный Go-агент с SQLite-очередью: оплаченный чек сначала сохраняется на
-кассе, а затем агент идемпотентно отправляет его в центральный Odoo.
+локальный Go-агент с дисковым кешем POS и SQLite-очередью. Касса запускается с
+`localhost` даже после перезагрузки без центрального сервера, а оплаченный чек
+сначала сохраняется локально и затем идемпотентно отправляется в Odoo.
 
 ```text
-Odoo POS в браузере -> 127.0.0.1:17861 -> SQLite -> центральный Odoo
+Odoo POS в браузере -> 127.0.0.1:17861 -> кеш + SQLite -> центральный Odoo
 ```
 
-Штатный offline POS Odoo продолжает работать без этого проекта. Агент нужен
-только там, где требуется отдельный локальный буфер чеков и фоновая повторная
-синхронизация, независимая от Chrome.
+Штатный offline POS Odoo работает при уже открытой вкладке, но не гарантирует
+холодный запуск терминала без сервера. Агент добавляет этот сценарий и отдельный
+локальный буфер чеков.
 
 ## Состав проекта
 
@@ -18,6 +19,8 @@ Odoo POS в браузере -> 127.0.0.1:17861 -> SQLite -> центральн�
   POS `local_agent_validation.js`.
 - `agent/` — Go-служба, SQLite outbox, тесты, systemd-описание и сборка `.deb`.
 - `docs/architecture.md` — архитектура и HTTP-контракт.
+- `deploy/install-agent.sh` — установка и настройка кассы одной командой.
+- `docs/installation-ru.md` — подробная инструкция на русском.
 
 ## Быстрая установка
 
@@ -56,15 +59,15 @@ sudo systemctl restart odoo
 ```bash
 cd agent
 go test ./...
-make deb VERSION=0.1.0
+make deb VERSION=0.2.0
 ```
 
-Готовый пакет: `dist/odoo-pos-agent_0.1.0_amd64.deb`.
+Готовый пакет: `dist/odoo-pos-agent_0.2.0_amd64.deb`.
 
 ### 4. Установить агент на Ubuntu-моноблок
 
 ```bash
-sudo apt install ./odoo-pos-agent_0.1.0_amd64.deb
+sudo apt install ./odoo-pos-agent_0.2.0_amd64.deb
 sudoedit /etc/odoo-pos-agent/config.json
 ```
 
@@ -74,15 +77,17 @@ sudoedit /etc/odoo-pos-agent/config.json
 {
   "listen_address": "127.0.0.1:17861",
   "database_path": "/var/lib/odoo-pos-agent/outbox.sqlite",
+  "cache_directory": "/var/lib/odoo-pos-agent/pos-cache",
+  "pos_start_path": "/pos/ui/1/login",
   "central_url": "https://odoo.example.com",
   "agent_id": "store-001-pos-001",
   "shared_secret": "тот-же-секрет-что-в-odoo",
-  "allowed_origins": ["https://odoo.example.com"]
+  "allowed_origins": ["http://127.0.0.1:17861"]
 }
 ```
 
 - `central_url` — адрес центрального Odoo, доступный с моноблока.
-- `allowed_origins` — точный адрес, по которому кассир открывает POS в Chrome.
+- `allowed_origins` — локальный адрес агента, по которому Chrome открывает POS.
 - Не добавляйте в `allowed_origins` `*` или завершающий `/`.
 
 Защитите настройки и запустите службу:

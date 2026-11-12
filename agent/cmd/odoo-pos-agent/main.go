@@ -38,7 +38,10 @@ func main() {
 	defer cancel()
 	go worker.Run(ctx, 5*time.Second)
 
-	server := httpapi.New(cfg, db, worker.Trigger)
+	server, err := httpapi.New(cfg, db, worker.Trigger)
+	if err != nil {
+		log.Fatalf("proxy cache: %v", err)
+	}
 	if err := server.Run(ctx); err != nil {
 		log.Fatalf("http server: %v", err)
 	}

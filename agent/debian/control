@@ -4,5 +4,5 @@ Section: misc
 Priority: optional
 Architecture: amd64
 Maintainer: POS Operations <ops@example.invalid>
-Description: Durable SQLite outbox for Odoo Point of Sale
- Stores paid POS orders locally and synchronizes them with Odoo when online.
+Description: Local offline gateway and durable outbox for Odoo Point of Sale
+ Caches the POS shell, stores paid orders locally, and synchronizes with Odoo.

@@ -1,5 +1,5 @@
 APP := odoo-pos-agent
-VERSION ?= 0.1.0
+VERSION ?= 0.2.0
 DIST := dist
 
 .PHONY: build test deb clean
@@ -15,7 +15,8 @@ deb: build
 	cp $(DIST)/$(APP) $(DIST)/pkg/usr/local/bin/$(APP)
 	cp config.example.json $(DIST)/pkg/usr/share/odoo-pos-agent/
 	cp systemd/odoo-pos-agent.service $(DIST)/pkg/lib/systemd/system/
-	cp debian/control debian/postinst $(DIST)/pkg/DEBIAN/
+	sed 's/^Version:.*/Version: $(VERSION)/' debian/control > $(DIST)/pkg/DEBIAN/control
+	cp debian/postinst $(DIST)/pkg/DEBIAN/
 	chmod 0755 $(DIST)/pkg/DEBIAN/postinst
 	dpkg-deb --build $(DIST)/pkg $(DIST)/$(APP)_$(VERSION)_amd64.deb
 

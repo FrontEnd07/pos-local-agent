@@ -1,0 +1,108 @@
+#!/bin/sh
+set -eu
+
+usage() {
+    cat <<'EOF'
+Usage:
+  sudo ./deploy/install-agent.sh \
+    --package ./agent/dist/odoo-pos-agent_0.2.0_amd64.deb \
+    --central-url http://192.168.50.1:18069 \
+    --agent-id store-001-pos-001 \
+    --pos-config-id 1 \
+    --kiosk-user tc
+
+The device secret is requested interactively and is not printed.
+EOF
+}
+
+PACKAGE=""
+CENTRAL_URL=""
+AGENT_ID=""
+POS_CONFIG_ID=""
+KIOSK_USER=""
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --package) PACKAGE="$2"; shift 2 ;;
+        --central-url) CENTRAL_URL="$2"; shift 2 ;;
+        --agent-id) AGENT_ID="$2"; shift 2 ;;
+        --pos-config-id) POS_CONFIG_ID="$2"; shift 2 ;;
+        --kiosk-user) KIOSK_USER="$2"; shift 2 ;;
+        -h|--help) usage; exit 0 ;;
+        *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
+    esac
+done
+
+[ "$(id -u)" -eq 0 ] || { echo "Run with sudo" >&2; exit 1; }
+[ -f "$PACKAGE" ] || { echo "Package not found: $PACKAGE" >&2; exit 1; }
+[ -n "$CENTRAL_URL" ] || { echo "--central-url is required" >&2; exit 1; }
+[ -n "$AGENT_ID" ] || { echo "--agent-id is required" >&2; exit 1; }
+[ -n "$POS_CONFIG_ID" ] || { echo "--pos-config-id is required" >&2; exit 1; }
+[ -n "$KIOSK_USER" ] || { echo "--kiosk-user is required" >&2; exit 1; }
+id "$KIOSK_USER" >/dev/null 2>&1 || { echo "User not found: $KIOSK_USER" >&2; exit 1; }
+
+CONFIG_TMP=""
+cleanup() {
+    stty echo 2>/dev/null || true
+    [ -z "$CONFIG_TMP" ] || rm -f "$CONFIG_TMP"
+}
+trap cleanup EXIT HUP INT TERM
+
+case "$CENTRAL_URL" in
+    http://*|https://*) ;;
+    *) echo "central URL must start with http:// or https://" >&2; exit 1 ;;
+esac
+echo "$CENTRAL_URL" | grep -Eq '^[A-Za-z0-9:/._-]+$' || { echo "central URL contains unsupported characters" >&2; exit 1; }
+echo "$AGENT_ID" | grep -Eq '^[A-Za-z0-9._-]+$' || { echo "agent ID contains unsupported characters" >&2; exit 1; }
+echo "$POS_CONFIG_ID" | grep -Eq '^[0-9]+$' || { echo "POS config ID must be numeric" >&2; exit 1; }
+
+printf 'Device secret (minimum 32 URL-safe characters): '
+stty -echo
+IFS= read -r SHARED_SECRET
+stty echo
+printf '\n'
+echo "$SHARED_SECRET" | grep -Eq '^[A-Za-z0-9_-]{32,}$' || { echo "Invalid secret format" >&2; exit 1; }
+
+apt-get install -y "$PACKAGE"
+
+CONFIG_TMP="$(mktemp)"
+cat >"$CONFIG_TMP" <<EOF
+{
+  "listen_address": "127.0.0.1:17861",
+  "database_path": "/var/lib/odoo-pos-agent/outbox.sqlite",
+  "cache_directory": "/var/lib/odoo-pos-agent/pos-cache",
+  "pos_start_path": "/pos/ui/$POS_CONFIG_ID/login",
+  "central_url": "$CENTRAL_URL",
+  "agent_id": "$AGENT_ID",
+  "shared_secret": "$SHARED_SECRET",
+  "allowed_origins": ["http://127.0.0.1:17861"]
+}
+EOF
+install -o root -g odoo-pos-agent -m 0640 "$CONFIG_TMP" /etc/odoo-pos-agent/config.json
+
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+REPO_DIR="$(dirname "$SCRIPT_DIR")"
+KIOSK_HOME="$(getent passwd "$KIOSK_USER" | cut -d: -f6)"
+KIOSK_GROUP="$(id -gn "$KIOSK_USER")"
+install -d -o "$KIOSK_USER" -g "$KIOSK_GROUP" -m 0755 "$KIOSK_HOME/.local/bin" "$KIOSK_HOME/.config/autostart"
+install -o "$KIOSK_USER" -g "$KIOSK_GROUP" -m 0755 "$REPO_DIR/kiosk/start-odoo-pos-kiosk.sh" "$KIOSK_HOME/.local/bin/start-odoo-pos-kiosk.sh"
+cat >"$KIOSK_HOME/.config/autostart/odoo-pos.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Odoo POS
+Exec=env POS_CONFIG_ID=$POS_CONFIG_ID $KIOSK_HOME/.local/bin/start-odoo-pos-kiosk.sh
+Terminal=false
+StartupNotify=false
+X-GNOME-Autostart-enabled=true
+EOF
+chown "$KIOSK_USER:$KIOSK_GROUP" "$KIOSK_HOME/.config/autostart/odoo-pos.desktop"
+chmod 0644 "$KIOSK_HOME/.config/autostart/odoo-pos.desktop"
+
+systemctl daemon-reload
+systemctl enable --now odoo-pos-agent.service
+systemctl restart odoo-pos-agent.service
+
+sleep 1
+curl -fsS http://127.0.0.1:17861/healthz >/dev/null
+echo "Installed. POS URL: http://127.0.0.1:17861/pos/ui/$POS_CONFIG_ID/login"
+echo "Reboot the terminal after the first successful online POS load."

@@ -1,7 +1,6 @@
 [Unit]
-Description=Odoo POS Local Durable Outbox Agent
-After=network-online.target
-Wants=network-online.target
+Description=Odoo POS Local Offline Gateway and Durable Outbox
+After=network.target
 
 [Service]
 Type=simple
