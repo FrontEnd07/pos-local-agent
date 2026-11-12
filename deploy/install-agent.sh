@@ -71,7 +71,17 @@ else
 fi
 echo "$SHARED_SECRET" | grep -Eq '^[A-Za-z0-9_-]{32,}$' || { echo "Invalid secret format" >&2; exit 1; }
 
-apt-get install -y "$PACKAGE"
+PACKAGE_CONTROL="$(dpkg-deb -f "$PACKAGE")"
+PACKAGE_NAME="$(printf '%s\n' "$PACKAGE_CONTROL" | sed -n 's/^Package: //p' | head -n 1)"
+PACKAGE_VERSION="$(printf '%s\n' "$PACKAGE_CONTROL" | sed -n 's/^Version: //p' | head -n 1)"
+[ -n "$PACKAGE_NAME" ] && [ -n "$PACKAGE_VERSION" ] || { echo "Cannot read package metadata" >&2; exit 1; }
+INSTALLED_VERSION="$(dpkg-query -W -f='${Version}' "$PACKAGE_NAME" 2>/dev/null || true)"
+if [ "$INSTALLED_VERSION" = "$PACKAGE_VERSION" ]; then
+    echo "$PACKAGE_NAME $PACKAGE_VERSION is already installed."
+elif ! apt-get install -y "$PACKAGE"; then
+    echo "APT could not resolve this terminal's existing dependencies; trying direct package installation." >&2
+    dpkg -i "$PACKAGE"
+fi
 
 CONFIG_TMP="$(mktemp)"
 cat >"$CONFIG_TMP" <<EOF
