@@ -9,7 +9,8 @@ Usage:
     --central-url http://192.168.50.1:18069 \
     --agent-id store-001-pos-001 \
     --pos-config-id 1 \
-    --kiosk-user tc
+    --kiosk-user tc \
+    [--secret-file /run/secrets/pos-agent]
 
 The device secret is requested interactively and is not printed.
 EOF
@@ -20,6 +21,7 @@ CENTRAL_URL=""
 AGENT_ID=""
 POS_CONFIG_ID=""
 KIOSK_USER=""
+SECRET_FILE=""
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -28,6 +30,7 @@ while [ "$#" -gt 0 ]; do
         --agent-id) AGENT_ID="$2"; shift 2 ;;
         --pos-config-id) POS_CONFIG_ID="$2"; shift 2 ;;
         --kiosk-user) KIOSK_USER="$2"; shift 2 ;;
+        --secret-file) SECRET_FILE="$2"; shift 2 ;;
         -h|--help) usage; exit 0 ;;
         *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
     esac
@@ -56,11 +59,16 @@ echo "$CENTRAL_URL" | grep -Eq '^[A-Za-z0-9:/._-]+$' || { echo "central URL cont
 echo "$AGENT_ID" | grep -Eq '^[A-Za-z0-9._-]+$' || { echo "agent ID contains unsupported characters" >&2; exit 1; }
 echo "$POS_CONFIG_ID" | grep -Eq '^[0-9]+$' || { echo "POS config ID must be numeric" >&2; exit 1; }
 
-printf 'Device secret (minimum 32 URL-safe characters): '
-stty -echo
-IFS= read -r SHARED_SECRET
-stty echo
-printf '\n'
+if [ -n "$SECRET_FILE" ]; then
+    [ -f "$SECRET_FILE" ] || { echo "Secret file not found: $SECRET_FILE" >&2; exit 1; }
+    SHARED_SECRET="$(tr -d '\r\n' <"$SECRET_FILE")"
+else
+    printf 'Device secret (minimum 32 URL-safe characters): '
+    stty -echo
+    IFS= read -r SHARED_SECRET
+    stty echo
+    printf '\n'
+fi
 echo "$SHARED_SECRET" | grep -Eq '^[A-Za-z0-9_-]{32,}$' || { echo "Invalid secret format" >&2; exit 1; }
 
 apt-get install -y "$PACKAGE"
