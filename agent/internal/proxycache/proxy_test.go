@@ -41,7 +41,7 @@ func TestProxyServesCachedGETWhenCentralIsOffline(t *testing.T) {
 	}
 }
 
-func TestProxyDoesNotReplayPOSTFromCache(t *testing.T) {
+func TestProxyTurnsOfflinePOSTIntoConnectionLoss(t *testing.T) {
 	central := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }))
 	proxy, err := NewProxy(central.URL, t.TempDir())
 	if err != nil {
@@ -52,11 +52,8 @@ func TestProxyDoesNotReplayPOSTFromCache(t *testing.T) {
 	central.Close()
 
 	response, err := http.Post(local.URL+"/web/dataset/call_kw", "application/json", strings.NewReader(`{}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusServiceUnavailable {
-		t.Fatalf("expected 503, got %d", response.StatusCode)
+	if err == nil {
+		response.Body.Close()
+		t.Fatalf("expected a network error, got HTTP %d", response.StatusCode)
 	}
 }

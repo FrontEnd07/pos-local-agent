@@ -20,17 +20,27 @@ else
     exit 1
 fi
 
-exec "$CHROME" \
-    --kiosk \
-    --no-first-run \
-    --password-store=basic \
-    --use-mock-keychain \
-    --disable-gpu \
-    --disable-session-crashed-bubble \
-    --disable-translate \
-    --remote-debugging-address=127.0.0.1 \
-    --remote-debugging-port=9222 \
-    --overscroll-history-navigation=0 \
-    --autoplay-policy=no-user-gesture-required \
-    --user-data-dir="$PROFILE_DIR" \
-    "$POS_URL" >>"$LOG_DIR/chromium.log" 2>&1
+# The desktop session may start before systemd has opened the local gateway.
+# Never let that boot race leave the register on its wallpaper.
+until curl -fsS --max-time 1 "$LOCAL_AGENT_ORIGIN/healthz" >/dev/null 2>&1; do
+    sleep 1
+done
+
+while :; do
+    "$CHROME" \
+        --kiosk \
+        --no-first-run \
+        --no-default-browser-check \
+        --password-store=basic \
+        --use-mock-keychain \
+        --disable-gpu \
+        --disable-session-crashed-bubble \
+        --disable-translate \
+        --remote-debugging-address=127.0.0.1 \
+        --remote-debugging-port=9222 \
+        --overscroll-history-navigation=0 \
+        --autoplay-policy=no-user-gesture-required \
+        --user-data-dir="$PROFILE_DIR" \
+        "$POS_URL" >>"$LOG_DIR/chromium.log" 2>&1 || true
+    sleep 2
+done

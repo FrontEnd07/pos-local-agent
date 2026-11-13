@@ -1,5 +1,5 @@
 APP := odoo-pos-agent
-VERSION ?= 0.2.0
+VERSION ?= 0.2.1
 DIST := dist
 
 .PHONY: build test deb clean

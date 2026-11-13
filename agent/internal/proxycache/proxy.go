@@ -95,6 +95,19 @@ func (p *Proxy) handleProxyError(w http.ResponseWriter, r *http.Request, err err
 			log.Printf("proxy cache get %s: %v", cacheKey(r), cacheErr)
 		}
 	}
+	// Odoo's POS switches to its IndexedDB data only for a real connection loss.
+	// Returning an HTTP/JSON error here is interpreted as an RPC server error and
+	// prevents the stock offline fallback. Never replay or cache writes; close the
+	// local HTTP connection so the browser raises ConnectionLostError instead.
+	if r.Method != http.MethodGet {
+		if hijacker, ok := w.(http.Hijacker); ok {
+			connection, _, hijackErr := hijacker.Hijack()
+			if hijackErr == nil {
+				_ = connection.Close()
+				return
+			}
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusServiceUnavailable)

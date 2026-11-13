@@ -5,7 +5,7 @@ usage() {
     cat <<'EOF'
 Usage:
   sudo ./deploy/install-agent.sh \
-    --package ./agent/dist/odoo-pos-agent_0.2.0_amd64.deb \
+    --package ./agent/dist/odoo-pos-agent_0.2.1_amd64.deb \
     --central-url http://192.168.50.1:18069 \
     --agent-id store-001-pos-001 \
     --pos-config-id 1 \

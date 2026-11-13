@@ -40,13 +40,13 @@ openssl rand -base64 36 | tr -d '=+/' | head -c 40; echo
 ```bash
 cd agent
 go test ./...
-make deb VERSION=0.2.0
+make deb VERSION=0.2.1
 ```
 
 Результат:
 
 ```text
-agent/dist/odoo-pos-agent_0.2.0_amd64.deb
+agent/dist/odoo-pos-agent_0.2.1_amd64.deb
 ```
 
 Этот файл и каталог `deploy/` можно использовать на всех моноблоках x86-64.
@@ -57,7 +57,7 @@ agent/dist/odoo-pos-agent_0.2.0_amd64.deb
 
 ```bash
 sudo ./deploy/install-agent.sh \
-  --package ./agent/dist/odoo-pos-agent_0.2.0_amd64.deb \
+  --package ./agent/dist/odoo-pos-agent_0.2.1_amd64.deb \
   --central-url http://192.168.50.1:18069 \
   --agent-id store-001-pos-001 \
   --pos-config-id 1 \
