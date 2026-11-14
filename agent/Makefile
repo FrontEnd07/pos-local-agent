@@ -16,7 +16,7 @@ deb: build
 	cp config.example.json $(DIST)/pkg/usr/share/odoo-pos-agent/
 	cp systemd/odoo-pos-agent.service $(DIST)/pkg/lib/systemd/system/
 	sed 's/^Version:.*/Version: $(VERSION)/' debian/control > $(DIST)/pkg/DEBIAN/control
-	cp debian/postinst $(DIST)/pkg/DEBIAN/
+	sed 's/\r$$//' debian/postinst > $(DIST)/pkg/DEBIAN/postinst
 	chmod 0755 $(DIST)/pkg/DEBIAN/postinst
 	dpkg-deb --build $(DIST)/pkg $(DIST)/$(APP)_$(VERSION)_amd64.deb
 
