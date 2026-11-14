@@ -59,15 +59,15 @@ sudo systemctl restart odoo
 ```bash
 cd agent
 go test ./...
-make deb VERSION=0.2.1
+make deb VERSION=0.3.0
 ```
 
-Готовый пакет: `dist/odoo-pos-agent_0.2.1_amd64.deb`.
+Готовый пакет: `dist/odoo-pos-agent_0.3.0_amd64.deb`.
 
 ### 4. Установить агент на Ubuntu-моноблок
 
 ```bash
-sudo apt install ./odoo-pos-agent_0.2.1_amd64.deb
+sudo apt install ./odoo-pos-agent_0.3.0_amd64.deb
 sudoedit /etc/odoo-pos-agent/config.json
 ```
 

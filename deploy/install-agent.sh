@@ -5,11 +5,12 @@ usage() {
     cat <<'EOF'
 Usage:
   sudo ./deploy/install-agent.sh \
-    --package ./agent/dist/odoo-pos-agent_0.2.1_amd64.deb \
+    --package ./agent/dist/odoo-pos-agent_0.3.0_amd64.deb \
     --central-url http://192.168.50.1:18069 \
     --agent-id store-001-pos-001 \
     --pos-config-id 1 \
     --kiosk-user tc \
+    [--scanner-id 05e0:1200] \
     [--secret-file /run/secrets/pos-agent]
 
 The device secret is requested interactively and is not printed.
@@ -22,6 +23,7 @@ AGENT_ID=""
 POS_CONFIG_ID=""
 KIOSK_USER=""
 SECRET_FILE=""
+SCANNER_ID=""
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -31,6 +33,7 @@ while [ "$#" -gt 0 ]; do
         --pos-config-id) POS_CONFIG_ID="$2"; shift 2 ;;
         --kiosk-user) KIOSK_USER="$2"; shift 2 ;;
         --secret-file) SECRET_FILE="$2"; shift 2 ;;
+        --scanner-id) SCANNER_ID="$2"; shift 2 ;;
         -h|--help) usage; exit 0 ;;
         *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
     esac
@@ -58,6 +61,12 @@ esac
 echo "$CENTRAL_URL" | grep -Eq '^[A-Za-z0-9:/._-]+$' || { echo "central URL contains unsupported characters" >&2; exit 1; }
 echo "$AGENT_ID" | grep -Eq '^[A-Za-z0-9._-]+$' || { echo "agent ID contains unsupported characters" >&2; exit 1; }
 echo "$POS_CONFIG_ID" | grep -Eq '^[0-9]+$' || { echo "POS config ID must be numeric" >&2; exit 1; }
+if [ -n "$SCANNER_ID" ]; then
+    echo "$SCANNER_ID" | grep -Eqi '^[0-9a-f]{4}:[0-9a-f]{4}$' || { echo "scanner ID must use VID:PID format, for example 05e0:1200" >&2; exit 1; }
+    SCANNER_MATCHERS="[\"$SCANNER_ID\"]"
+else
+    SCANNER_MATCHERS="[]"
+fi
 
 if [ -n "$SECRET_FILE" ]; then
     [ -f "$SECRET_FILE" ] || { echo "Secret file not found: $SECRET_FILE" >&2; exit 1; }
@@ -93,6 +102,7 @@ cat >"$CONFIG_TMP" <<EOF
   "central_url": "$CENTRAL_URL",
   "agent_id": "$AGENT_ID",
   "shared_secret": "$SHARED_SECRET",
+  "scanner_matchers": $SCANNER_MATCHERS,
   "allowed_origins": ["http://127.0.0.1:17861"]
 }
 EOF

@@ -6,5 +6,6 @@
   "central_url": "https://odoo.example.internal",
   "agent_id": "store-001-pos-001",
   "shared_secret": "replace-during-device-registration",
+  "scanner_matchers": ["05e0:1200"],
   "allowed_origins": ["https://odoo.example.internal"]
 }

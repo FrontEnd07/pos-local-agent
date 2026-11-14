@@ -40,13 +40,13 @@ openssl rand -base64 36 | tr -d '=+/' | head -c 40; echo
 ```bash
 cd agent
 go test ./...
-make deb VERSION=0.2.1
+make deb VERSION=0.3.0
 ```
 
 Результат:
 
 ```text
-agent/dist/odoo-pos-agent_0.2.1_amd64.deb
+agent/dist/odoo-pos-agent_0.3.0_amd64.deb
 ```
 
 Этот файл и каталог `deploy/` можно использовать на всех моноблоках x86-64.
@@ -57,11 +57,26 @@ agent/dist/odoo-pos-agent_0.2.1_amd64.deb
 
 ```bash
 sudo ./deploy/install-agent.sh \
-  --package ./agent/dist/odoo-pos-agent_0.2.1_amd64.deb \
+  --package ./agent/dist/odoo-pos-agent_0.3.0_amd64.deb \
   --central-url http://192.168.50.1:18069 \
   --agent-id store-001-pos-001 \
   --pos-config-id 1 \
   --kiosk-user tc
+```
+
+Известные модели (`Zebra`, `Honeywell`, `Datalogic`, `Newland` и устройства,
+в имени которых есть `Barcode Scanner`) обнаруживаются автоматически. Если
+сканер представляется как обычная USB-клавиатура, укажите его `VID:PID`:
+
+```bash
+lsusb
+sudo ./deploy/install-agent.sh \
+  --package ./agent/dist/odoo-pos-agent_0.3.0_amd64.deb \
+  --central-url http://192.168.50.1:18069 \
+  --agent-id store-001-pos-001 \
+  --pos-config-id 1 \
+  --kiosk-user tc \
+  --scanner-id 05e0:1200
 ```
 
 Скрипт запросит секрет без отображения на экране и автоматически:
@@ -92,6 +107,7 @@ sudo ./deploy/install-agent.sh \
 ```bash
 curl http://127.0.0.1:17861/healthz
 curl http://127.0.0.1:17861/v1/queue
+curl http://127.0.0.1:17861/v1/hardware
 sudo systemctl status odoo-pos-agent
 sudo journalctl -u odoo-pos-agent -f
 ```
@@ -101,6 +117,10 @@ sudo journalctl -u odoo-pos-agent -f
 - `central_online` — доступен ли главный Odoo;
 - `cache_entries` — количество сохранённых ресурсов POS;
 - `pos_start_path` — стартовая страница кассы.
+- `scanner_connected` — обнаружен ли физический USB-сканер.
+
+`/v1/hardware` дополнительно возвращает имя, `VID:PID` и Linux input event
+обнаруженного сканера. Отключение устройства отражается без перезапуска агента.
 
 ## 6. Обязательный приёмочный тест
 

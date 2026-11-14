@@ -9,14 +9,15 @@ import (
 )
 
 type Config struct {
-	ListenAddress  string   `json:"listen_address"`
-	DatabasePath   string   `json:"database_path"`
-	CentralURL     string   `json:"central_url"`
-	AgentID        string   `json:"agent_id"`
-	SharedSecret   string   `json:"shared_secret"`
-	AllowedOrigins []string `json:"allowed_origins"`
-	CacheDirectory string   `json:"cache_directory"`
-	POSStartPath   string   `json:"pos_start_path"`
+	ListenAddress   string   `json:"listen_address"`
+	DatabasePath    string   `json:"database_path"`
+	CentralURL      string   `json:"central_url"`
+	AgentID         string   `json:"agent_id"`
+	SharedSecret    string   `json:"shared_secret"`
+	AllowedOrigins  []string `json:"allowed_origins"`
+	CacheDirectory  string   `json:"cache_directory"`
+	POSStartPath    string   `json:"pos_start_path"`
+	ScannerMatchers []string `json:"scanner_matchers"`
 }
 
 func Load(path string) (Config, error) {
