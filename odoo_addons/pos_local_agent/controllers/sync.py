@@ -14,6 +14,33 @@ class PosLocalAgentController(http.Controller):
     """
 
     @http.route(
+        "/pos_local_agent/v1/pos-config",
+        type="http",
+        auth="public",
+        methods=["GET"],
+        csrf=False,
+    )
+    def resolve_pos_config(self, config_id=None, **_kwargs):
+        """Validate the POS config selected by the local-agent setup wizard."""
+        try:
+            config_id = int(config_id or 0)
+        except (TypeError, ValueError):
+            config_id = 0
+        config = request.env["pos.config"].sudo().browse(config_id).exists()
+        if not config:
+            return request.make_json_response(
+                {"error": f"Касса Odoo с ID {config_id} не найдена"}, status=404
+            )
+        return request.make_json_response(
+            {
+                "ok": True,
+                "pos_config_id": config.id,
+                "name": config.name,
+                "company_id": config.company_id.id,
+            }
+        )
+
+    @http.route(
         "/pos_local_agent/v1/orders",
         type="http",
         auth="none",

@@ -57,9 +57,13 @@ func (s *Store) Enqueue(ctx context.Context, key string, payload []byte) (bool, 
 	}
 	defer tx.Rollback()
 	var existing []byte
-	err = tx.QueryRowContext(ctx, `SELECT payload FROM outbox_orders WHERE idempotency_key=?`, key).Scan(&existing)
+	var state string
+	err = tx.QueryRowContext(ctx, `SELECT payload,state FROM outbox_orders WHERE idempotency_key=?`, key).Scan(&existing, &state)
 	if err == nil {
-		if string(existing) != string(payload) {
+		// Once the original receipt has reached Odoo, a retry with the same UUID
+		// is already satisfied. Odoo may have changed transient fields locally
+		// after validation, but the synced receipt must remain immutable here.
+		if state != "synced" && string(existing) != string(payload) {
 			return false, ErrPayloadConflict
 		}
 		return false, tx.Commit()

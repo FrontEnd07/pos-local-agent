@@ -19,9 +19,18 @@ func main() {
 	if configPath == "" {
 		configPath = "/etc/odoo-pos-agent/config.json"
 	}
-	cfg, err := config.Load(configPath)
+	cfg, configured, err := config.LoadForStartup(configPath)
 	if err != nil {
 		log.Fatalf("configuration: %v", err)
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	if !configured {
+		log.Printf("initial setup required; open http://%s/setup", cfg.ListenAddress)
+		if err := httpapi.RunSetup(ctx, configPath, cfg); err != nil {
+			log.Fatalf("setup server: %v", err)
+		}
+		return
 	}
 
 	db, err := store.Open(cfg.DatabasePath)
@@ -34,11 +43,9 @@ func main() {
 	}
 
 	worker := syncer.New(db, cfg)
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
 	go worker.Run(ctx, 5*time.Second)
 
-	server, err := httpapi.New(cfg, db, worker.Trigger)
+	server, err := httpapi.New(cfg, configPath, db, worker.Trigger)
 	if err != nil {
 		log.Fatalf("proxy cache: %v", err)
 	}

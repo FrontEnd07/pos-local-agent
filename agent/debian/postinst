@@ -3,8 +3,12 @@ set -eu
 id -u odoo-pos-agent >/dev/null 2>&1 || useradd --system --home /var/lib/odoo-pos-agent --shell /usr/sbin/nologin odoo-pos-agent
 install -d -o odoo-pos-agent -g odoo-pos-agent -m 0750 /var/lib/odoo-pos-agent
 install -d -o root -g odoo-pos-agent -m 0750 /etc/odoo-pos-agent
-if [ ! -f /etc/odoo-pos-agent/config.json ]; then
-  install -m 0640 -o root -g odoo-pos-agent /usr/share/odoo-pos-agent/config.example.json /etc/odoo-pos-agent/config.json
+if [ ! -f /var/lib/odoo-pos-agent/config.json ]; then
+  if [ -f /etc/odoo-pos-agent/config.json ]; then
+    install -m 0640 -o odoo-pos-agent -g odoo-pos-agent /etc/odoo-pos-agent/config.json /var/lib/odoo-pos-agent/config.json
+  else
+    install -m 0640 -o odoo-pos-agent -g odoo-pos-agent /usr/share/odoo-pos-agent/config.example.json /var/lib/odoo-pos-agent/config.json
+  fi
 fi
 systemctl daemon-reload
 systemctl enable odoo-pos-agent.service

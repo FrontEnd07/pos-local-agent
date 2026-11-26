@@ -1,0 +1,1 @@
+odoo-pos-agent ALL=(root) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff

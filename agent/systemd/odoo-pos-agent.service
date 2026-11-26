@@ -7,10 +7,9 @@ Type=simple
 User=odoo-pos-agent
 Group=odoo-pos-agent
 ExecStart=/usr/local/bin/odoo-pos-agent
-Environment=ODOO_POS_AGENT_CONFIG=/etc/odoo-pos-agent/config.json
+Environment=ODOO_POS_AGENT_CONFIG=/var/lib/odoo-pos-agent/config.json
 Restart=always
 RestartSec=3
-NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true

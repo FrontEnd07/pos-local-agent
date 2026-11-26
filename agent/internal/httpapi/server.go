@@ -3,9 +3,12 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"net"
 	"net/http"
+	"os/exec"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/FrontEnd07/pos-local-agent/agent/internal/config"
@@ -16,21 +19,25 @@ import (
 )
 
 type Server struct {
-	cfg     config.Config
-	store   *store.Store
-	trigger func()
-	proxy   *proxycache.Proxy
-	scanner *hardware.ScannerDetector
+	cfg         config.Config
+	configPath  string
+	store       *store.Store
+	trigger     func()
+	proxy       *proxycache.Proxy
+	scanner     *hardware.ScannerDetector
+	restart     chan struct{}
+	restartOnce sync.Once
 }
 
-func New(cfg config.Config, s *store.Store, trigger func()) (*Server, error) {
+func New(cfg config.Config, configPath string, s *store.Store, trigger func()) (*Server, error) {
 	proxy, err := proxycache.NewProxy(cfg.CentralURL, cfg.CacheDirectory)
 	if err != nil {
 		return nil, err
 	}
 	return &Server{
-		cfg: cfg, store: s, trigger: trigger, proxy: proxy,
+		cfg: cfg, configPath: configPath, store: s, trigger: trigger, proxy: proxy,
 		scanner: hardware.NewScannerDetector(cfg.ScannerMatchers),
+		restart: make(chan struct{}),
 	}, nil
 }
 
@@ -40,6 +47,12 @@ func (s *Server) Run(ctx context.Context) error {
 	mux.HandleFunc("GET /v1/queue", s.queue)
 	mux.HandleFunc("POST /v1/orders", s.orders)
 	mux.HandleFunc("GET /v1/hardware", s.hardware)
+	mux.HandleFunc("GET /setup", setupPage)
+	mux.HandleFunc("GET /v1/setup", s.setupState)
+	mux.HandleFunc("POST /v1/setup/test", s.setupTest)
+	mux.HandleFunc("POST /v1/setup", s.setupSave)
+	mux.HandleFunc("POST /v1/system/reboot", s.systemReboot)
+	mux.HandleFunc("POST /v1/system/poweroff", s.systemPoweroff)
 	mux.Handle("/", s.proxy)
 	httpServer := &http.Server{Addr: s.cfg.ListenAddress, Handler: s.cors(mux), ReadHeaderTimeout: 5 * time.Second}
 	ln, err := net.Listen("tcp", s.cfg.ListenAddress)
@@ -47,7 +60,10 @@ func (s *Server) Run(ctx context.Context) error {
 		return err
 	}
 	go func() {
-		<-ctx.Done()
+		select {
+		case <-ctx.Done():
+		case <-s.restart:
+		}
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = httpServer.Shutdown(shutdown)
@@ -57,6 +73,77 @@ func (s *Server) Run(ctx context.Context) error {
 		return nil
 	}
 	return err
+}
+
+func (s *Server) systemReboot(w http.ResponseWriter, _ *http.Request) {
+	s.runSystemAction(w, "reboot")
+}
+
+func (s *Server) systemPoweroff(w http.ResponseWriter, _ *http.Request) {
+	s.runSystemAction(w, "poweroff")
+}
+
+func (s *Server) runSystemAction(w http.ResponseWriter, action string) {
+	writeJSON(w, http.StatusAccepted, map[string]any{"accepted": true, "action": action})
+	go func() {
+		time.Sleep(350 * time.Millisecond)
+		if err := exec.Command("sudo", "-n", "/usr/bin/systemctl", action).Run(); err != nil {
+			log.Printf("system action %s failed: %v", action, err)
+		}
+	}()
+}
+
+func (s *Server) setupState(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"configured":      s.cfg.Configured,
+		"store_number":    s.cfg.StoreNumber,
+		"register_number": s.cfg.RegisterNumber,
+		"central_url":     s.cfg.CentralURL,
+	})
+}
+
+func (s *Server) setupTest(w http.ResponseWriter, r *http.Request) {
+	var request setupRequest
+	if err := decodeSetupRequest(w, r, &request); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := testCentral(r.Context(), request.CentralURL); err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if err := testPOSConfig(r.Context(), request.CentralURL, request.RegisterNumber); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) setupSave(w http.ResponseWriter, r *http.Request) {
+	var request setupRequest
+	if err := decodeSetupRequest(w, r, &request); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	configured, err := config.Configure(s.cfg, request.StoreNumber, request.RegisterNumber, request.CentralURL)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := testCentral(r.Context(), configured.CentralURL); err != nil {
+		writeError(w, http.StatusBadGateway, "сервер недоступен: "+err.Error())
+		return
+	}
+	if err := testPOSConfig(r.Context(), configured.CentralURL, request.RegisterNumber); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := config.Save(s.configPath, configured); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "pos_start_path": configured.POSStartPath})
+	s.restartOnce.Do(func() { close(s.restart) })
 }
 
 func (s *Server) cors(next http.Handler) http.Handler {
@@ -83,6 +170,10 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	scanner := s.scanner.Status()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":                true,
+		"configured":        s.cfg.Configured,
+		"store_number":      s.cfg.StoreNumber,
+		"register_number":   s.cfg.RegisterNumber,
+		"agent_id":          s.cfg.AgentID,
 		"central_online":    s.proxy.Online(),
 		"cache_entries":     s.proxy.CacheEntries(),
 		"pos_start_path":    s.cfg.POSStartPath,

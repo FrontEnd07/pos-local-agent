@@ -1,11 +1,14 @@
 {
+  "configured": false,
+  "store_number": 0,
+  "register_number": 0,
   "listen_address": "127.0.0.1:17861",
   "database_path": "/var/lib/odoo-pos-agent/outbox.sqlite",
   "cache_directory": "/var/lib/odoo-pos-agent/pos-cache",
-  "pos_start_path": "/pos/ui/1/login",
-  "central_url": "https://odoo.example.internal",
-  "agent_id": "store-001-pos-001",
-  "shared_secret": "replace-during-device-registration",
-  "scanner_matchers": ["05e0:1200"],
-  "allowed_origins": ["https://odoo.example.internal"]
+  "pos_start_path": "/setup",
+  "central_url": "",
+  "agent_id": "",
+  "shared_secret": "",
+  "scanner_matchers": [],
+  "allowed_origins": ["http://127.0.0.1:17861"]
 }
