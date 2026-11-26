@@ -1,47 +1,44 @@
-# Odoo POS Local Agent
+# Odoo POS Local Agent 0.5.0
 
-Локальная служба для Ubuntu-моноблока. Она слушает только `127.0.0.1:17861`, сохраняет каждый переданный POS-заказ в SQLite и отправляет его в центральный Odoo по одному.
+Go-служба для Linux-кассы. Агент слушает `127.0.0.1:17861`, кеширует POS и
+хранит оплаченные заказы в локальной SQLite-очереди до подтверждённой отправки
+в центральный Odoo.
 
-## Сборка пакета
-
-На Ubuntu с Go 1.23+ и `dpkg-deb`:
+## Сборка и тесты
 
 ```bash
-cd agent
-make deb VERSION=0.1.0
+go test ./...
+make deb VERSION=0.5.0
 ```
 
-Результат: `dist/odoo-pos-agent_0.1.0_amd64.deb`.
+Готовый пакет: `dist/odoo-pos-agent_0.5.0_amd64.deb`.
 
-## Установка на моноблоке
+Универсальный комплект для флешки:
 
 ```bash
-sudo apt install ./odoo-pos-agent_0.1.0_amd64.deb
-sudoedit /etc/odoo-pos-agent/config.json
-sudo systemctl restart odoo-pos-agent
-systemctl status odoo-pos-agent
+make usb VERSION=0.5.0
+```
+
+Результат: `dist/POS-Agent/`.
+
+## Первоначальная настройка
+
+После установки и перезагрузки браузер открывает локальный мастер. Сервисный
+PIN — `00000`. Пользователь вводит адрес Odoo и одноразовый код из меню
+**Торговая точка → Конфигурация → Подключить кассу**. Идентификатор, POS и
+секрет выдаются сервером автоматически.
+
+## Диагностика
+
+```bash
 curl http://127.0.0.1:17861/healthz
-```
-
-Файл конфигурации содержит идентификатор кассы, URL центрального Odoo и выданный при регистрации общий секрет. Права файла должны оставаться `0640 root:odoo-pos-agent`.
-
-## Эксплуатация
-
-```bash
-sudo journalctl -u odoo-pos-agent -f
 curl http://127.0.0.1:17861/v1/queue
-sudo systemctl restart odoo-pos-agent
+curl http://127.0.0.1:17861/v1/hardware
+sudo systemctl status odoo-pos-agent
+sudo journalctl -u odoo-pos-agent -f
 ```
 
-SQLite-очередь: `/var/lib/odoo-pos-agent/outbox.sqlite`. Не удаляйте её при наличии `pending`-записей.
+Данные хранятся в `/var/lib/odoo-pos-agent/`. Не удаляйте `outbox.sqlite` и
+`pos-cache` на рабочей кассе.
 
-## Перед пилотом
-
-1. В Odoo установить addon `pos_local_agent`.
-2. Завести секрет для `agent_id` в параметрах системы или через будущий экран регистрации.
-3. Указать точный origin POS в `allowed_origins`.
-4. Проверить, что обычная и повторная отправка одного UUID дают один заказ в Odoo.
-
-POS JavaScript-компонент находится в `../odoo_addons/pos_local_agent/` и
-подключается asset-манифестом модуля. Для пилота включайте его только после
-проверки агента, секрета устройства и очереди на отдельной кассе.
+Полная инструкция: [../docs/installation-ru.md](../docs/installation-ru.md).
