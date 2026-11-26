@@ -8,7 +8,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"strconv"
+	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -17,9 +18,19 @@ import (
 )
 
 type setupRequest struct {
-	StoreNumber    int    `json:"store_number"`
-	RegisterNumber int    `json:"register_number"`
-	CentralURL     string `json:"central_url"`
+	CentralURL  string `json:"central_url"`
+	PairingCode string `json:"pairing_code"`
+}
+
+type enrollmentResponse struct {
+	OK           bool   `json:"ok"`
+	Error        string `json:"error"`
+	StoreNumber  int    `json:"store_number"`
+	POSConfigID  int    `json:"pos_config_id"`
+	AgentID      string `json:"agent_id"`
+	SharedSecret string `json:"shared_secret"`
+	POSStartPath string `json:"pos_start_path"`
+	POSName      string `json:"pos_name"`
 }
 
 func RunSetup(ctx context.Context, configPath string, cfg config.Config) error {
@@ -32,8 +43,7 @@ func RunSetup(ctx context.Context, configPath string, cfg config.Config) error {
 	})
 	mux.HandleFunc("GET /v1/setup", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"configured": false, "store_number": cfg.StoreNumber,
-			"register_number": cfg.RegisterNumber, "central_url": cfg.CentralURL,
+			"configured": false, "central_url": cfg.CentralURL,
 		})
 	})
 	mux.HandleFunc("POST /v1/setup/test", func(w http.ResponseWriter, r *http.Request) {
@@ -46,10 +56,6 @@ func RunSetup(ctx context.Context, configPath string, cfg config.Config) error {
 			writeError(w, http.StatusBadGateway, err.Error())
 			return
 		}
-		if err := testPOSConfig(r.Context(), request.CentralURL, request.RegisterNumber); err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
-			return
-		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	})
 	mux.HandleFunc("POST /v1/setup", func(w http.ResponseWriter, r *http.Request) {
@@ -58,16 +64,20 @@ func RunSetup(ctx context.Context, configPath string, cfg config.Config) error {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		configured, err := config.Configure(cfg, request.StoreNumber, request.RegisterNumber, request.CentralURL)
+		if err := testCentral(r.Context(), request.CentralURL); err != nil {
+			writeError(w, http.StatusBadGateway, "сервер недоступен: "+err.Error())
+			return
+		}
+		enrollment, err := enrollAgent(r.Context(), request.CentralURL, request.PairingCode)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		if err := testCentral(r.Context(), configured.CentralURL); err != nil {
-			writeError(w, http.StatusBadGateway, "сервер недоступен: "+err.Error())
-			return
-		}
-		if err := testPOSConfig(r.Context(), configured.CentralURL, request.RegisterNumber); err != nil {
+		configured, err := config.ConfigureEnrolled(
+			cfg, enrollment.StoreNumber, enrollment.POSConfigID, request.CentralURL,
+			enrollment.AgentID, enrollment.SharedSecret, enrollment.POSStartPath,
+		)
+		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -114,8 +124,9 @@ func decodeSetupRequest(w http.ResponseWriter, r *http.Request, request *setupRe
 	if err := decoder.Decode(request); err != nil {
 		return fmt.Errorf("неверный формат данных")
 	}
-	if request.StoreNumber < 1 || request.RegisterNumber < 1 {
-		return fmt.Errorf("номер магазина и кассы должен быть больше нуля")
+	request.PairingCode = strings.ReplaceAll(strings.TrimSpace(request.PairingCode), " ", "")
+	if !regexp.MustCompile(`^\d{8}$`).MatchString(request.PairingCode) {
+		return fmt.Errorf("код подключения должен содержать 8 цифр")
 	}
 	parsed, err := url.Parse(strings.TrimSpace(request.CentralURL))
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil {
@@ -142,34 +153,46 @@ func testCentral(parent context.Context, centralURL string) error {
 	return nil
 }
 
-func testPOSConfig(parent context.Context, centralURL string, configID int) error {
+func enrollAgent(parent context.Context, centralURL, pairingCode string) (enrollmentResponse, error) {
 	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
 	defer cancel()
-	endpoint := strings.TrimRight(centralURL, "/") +
-		"/pos_local_agent/v1/pos-config?config_id=" + strconv.Itoa(configID)
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	payload, err := json.Marshal(map[string]string{
+		"pairing_code": pairingCode,
+		"device_name":  deviceName(),
+	})
 	if err != nil {
-		return err
+		return enrollmentResponse{}, err
 	}
+	endpoint := strings.TrimRight(centralURL, "/") + "/pos_local_agent/v1/enroll"
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(string(payload)))
+	if err != nil {
+		return enrollmentResponse{}, err
+	}
+	request.Header.Set("Content-Type", "application/json")
 	response, err := (&http.Client{Timeout: 5 * time.Second}).Do(request)
 	if err != nil {
-		return fmt.Errorf("не удалось проверить кассу на сервере: %w", err)
+		return enrollmentResponse{}, fmt.Errorf("не удалось подключить кассу: %w", err)
 	}
 	defer response.Body.Close()
-	var result struct {
-		OK    bool   `json:"ok"`
-		Error string `json:"error"`
-	}
+	var result enrollmentResponse
 	if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
-		return fmt.Errorf("сервер не поддерживает проверку кассы: обновите модуль pos_local_agent")
+		return enrollmentResponse{}, fmt.Errorf("сервер не поддерживает подключение кассы: обновите модуль pos_local_agent")
 	}
 	if response.StatusCode != http.StatusOK || !result.OK {
 		if result.Error != "" {
-			return fmt.Errorf("%s", result.Error)
+			return enrollmentResponse{}, fmt.Errorf("%s", result.Error)
 		}
-		return fmt.Errorf("касса Odoo с ID %d не найдена", configID)
+		return enrollmentResponse{}, fmt.Errorf("Odoo отклонил подключение кассы")
 	}
-	return nil
+	return result, nil
+}
+
+func deviceName() string {
+	name, err := os.Hostname()
+	if err != nil || strings.TrimSpace(name) == "" {
+		return "pos-terminal"
+	}
+	return name
 }
 
 func setupPage(w http.ResponseWriter, _ *http.Request) {
@@ -196,14 +219,14 @@ input:focus{outline:0;border-color:#f36b21}.actions{display:flex;gap:12px;margin
 .test{background:#e8ecef;color:#26323d}.save{flex:1;background:#f36b21;color:#fff}button:disabled{opacity:.55;cursor:wait}.status{min-height:28px;margin-top:18px;font-weight:650}.ok{color:#21833a}.error{color:#c52f2f}
 @media(max-width:600px){.card{padding:26px 20px}.row{grid-template-columns:1fr}.actions{flex-direction:column}.page{padding:12px}}
 </style></head><body><div class="bar">Первоначальная настройка кассы</div><main class="page"><form class="card" id="form">
-<h1>Подключение кассы</h1><p class="hint">Укажите расположение этой кассы и адрес центрального Odoo.</p>
-<div class="row"><label>Номер магазина<input id="store" type="number" min="1" required value="1"></label><label>ID кассы в Odoo<input id="register" type="number" min="1" required value="1"></label></div>
+<h1>Подключение кассы</h1><p class="hint">Создайте одноразовый код в Odoo и введите его здесь.</p>
 <label>IP или адрес сервера<input id="central" type="url" required placeholder="http://192.168.1.10:8069"></label>
+<label>Код подключения<input id="pairing" type="text" inputmode="numeric" pattern="[0-9 ]{8,10}" maxlength="9" required placeholder="1234 5678"></label>
 <div class="actions"><button class="test" type="button" id="test">Проверить связь</button><button class="save" type="submit">Сохранить и запустить кассу</button></div>
 <div class="status" id="status"></div></form></main><script>
 const form=document.querySelector('#form'),statusEl=document.querySelector('#status');
-const payload=()=>({store_number:Number(store.value),register_number:Number(register.value),central_url:central.value.trim()});
-fetch('/v1/setup').then(r=>r.json()).then(d=>{if(d.store_number)store.value=d.store_number;if(d.register_number)register.value=d.register_number;if(d.central_url)central.value=d.central_url}).catch(()=>{});
+const payload=()=>({central_url:central.value.trim(),pairing_code:pairing.value.replace(/\s/g,'')});
+fetch('/v1/setup').then(r=>r.json()).then(d=>{if(d.central_url)central.value=d.central_url}).catch(()=>{});
 async function send(url){statusEl.className='status';statusEl.textContent='Проверяем…';document.querySelectorAll('button').forEach(b=>b.disabled=true);try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload())});const data=await r.json();if(!r.ok)throw new Error(data.error||'Ошибка');statusEl.className='status ok';statusEl.textContent=url.endsWith('/test')?'Связь с сервером установлена':'Настройка сохранена. Запускаем кассу…';return data}catch(e){statusEl.className='status error';statusEl.textContent=e.message;throw e}finally{document.querySelectorAll('button').forEach(b=>b.disabled=false)}}
 test.onclick=()=>send('/v1/setup/test').catch(()=>{});form.onsubmit=async e=>{e.preventDefault();try{const d=await send('/v1/setup');setTimeout(()=>location.href=d.pos_start_path,4500)}catch{}};
 </script></body></html>`

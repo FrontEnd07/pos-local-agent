@@ -51,6 +51,23 @@ func TestConfigureAndSave(t *testing.T) {
 	}
 }
 
+func TestConfigureEnrolledUsesServerIdentity(t *testing.T) {
+	cfg, err := ConfigureEnrolled(
+		Defaults(), 7, 19, "http://odoo.local:8069/",
+		"store-007-pos-019", "server-generated-secret-abcdefghijklmnopqrstuvwxyz",
+		"/pos/ui/19/login",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AgentID != "store-007-pos-019" || cfg.SharedSecret != "server-generated-secret-abcdefghijklmnopqrstuvwxyz" {
+		t.Fatalf("server enrollment identity was changed: %#v", cfg)
+	}
+	if cfg.POSStartPath != "/pos/ui/19/login" || cfg.CentralURL != "http://odoo.local:8069" {
+		t.Fatalf("unexpected enrolled routes: %#v", cfg)
+	}
+}
+
 func TestLegacyConfigIsMigratedInMemory(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	legacy := `{

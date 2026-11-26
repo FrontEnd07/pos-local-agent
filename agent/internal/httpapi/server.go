@@ -95,10 +95,8 @@ func (s *Server) runSystemAction(w http.ResponseWriter, action string) {
 
 func (s *Server) setupState(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
-		"configured":      s.cfg.Configured,
-		"store_number":    s.cfg.StoreNumber,
-		"register_number": s.cfg.RegisterNumber,
-		"central_url":     s.cfg.CentralURL,
+		"configured":  s.cfg.Configured,
+		"central_url": s.cfg.CentralURL,
 	})
 }
 
@@ -112,10 +110,6 @@ func (s *Server) setupTest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	if err := testPOSConfig(r.Context(), request.CentralURL, request.RegisterNumber); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -125,16 +119,20 @@ func (s *Server) setupSave(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	configured, err := config.Configure(s.cfg, request.StoreNumber, request.RegisterNumber, request.CentralURL)
+	if err := testCentral(r.Context(), request.CentralURL); err != nil {
+		writeError(w, http.StatusBadGateway, "сервер недоступен: "+err.Error())
+		return
+	}
+	enrollment, err := enrollAgent(r.Context(), request.CentralURL, request.PairingCode)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := testCentral(r.Context(), configured.CentralURL); err != nil {
-		writeError(w, http.StatusBadGateway, "сервер недоступен: "+err.Error())
-		return
-	}
-	if err := testPOSConfig(r.Context(), configured.CentralURL, request.RegisterNumber); err != nil {
+	configured, err := config.ConfigureEnrolled(
+		s.cfg, enrollment.StoreNumber, enrollment.POSConfigID, request.CentralURL,
+		enrollment.AgentID, enrollment.SharedSecret, enrollment.POSStartPath,
+	)
+	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}

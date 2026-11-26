@@ -96,13 +96,6 @@ func Validate(cfg Config) error {
 }
 
 func Configure(cfg Config, storeNumber, registerNumber int, centralURL string) (Config, error) {
-	cfg.Configured = true
-	cfg.StoreNumber = storeNumber
-	cfg.RegisterNumber = registerNumber
-	cfg.CentralURL = strings.TrimRight(strings.TrimSpace(centralURL), "/")
-	cfg.AgentID = fmt.Sprintf("store-%03d-pos-%03d", storeNumber, registerNumber)
-	cfg.POSStartPath = "/pos/ui/" + strconv.Itoa(registerNumber) + "/login"
-	cfg.AllowedOrigins = []string{"http://127.0.0.1:17861", cfg.CentralURL}
 	if cfg.SharedSecret == "" {
 		secret := make([]byte, 32)
 		if _, err := rand.Read(secret); err != nil {
@@ -110,6 +103,26 @@ func Configure(cfg Config, storeNumber, registerNumber int, centralURL string) (
 		}
 		cfg.SharedSecret = base64.RawURLEncoding.EncodeToString(secret)
 	}
+	return ConfigureEnrolled(
+		cfg, storeNumber, registerNumber, centralURL,
+		fmt.Sprintf("store-%03d-pos-%03d", storeNumber, registerNumber),
+		cfg.SharedSecret, "/pos/ui/"+strconv.Itoa(registerNumber)+"/login",
+	)
+}
+
+func ConfigureEnrolled(
+	cfg Config,
+	storeNumber, registerNumber int,
+	centralURL, agentID, sharedSecret, posStartPath string,
+) (Config, error) {
+	cfg.Configured = true
+	cfg.StoreNumber = storeNumber
+	cfg.RegisterNumber = registerNumber
+	cfg.CentralURL = strings.TrimRight(strings.TrimSpace(centralURL), "/")
+	cfg.AgentID = strings.TrimSpace(agentID)
+	cfg.SharedSecret = strings.TrimSpace(sharedSecret)
+	cfg.POSStartPath = strings.TrimSpace(posStartPath)
+	cfg.AllowedOrigins = []string{"http://127.0.0.1:17861", cfg.CentralURL}
 	applyDefaults(&cfg)
 	if err := Validate(cfg); err != nil {
 		return Config{}, err

@@ -5,7 +5,7 @@ usage() {
     cat <<'EOF'
 Usage:
   sudo ./deploy/install-agent.sh \
-    --package ./agent/dist/odoo-pos-agent_0.4.2_amd64.deb \
+    --package ./agent/dist/odoo-pos-agent_0.5.0_amd64.deb \
     --kiosk-user tc
 
 After installation the touchscreen opens the first-run setup wizard.

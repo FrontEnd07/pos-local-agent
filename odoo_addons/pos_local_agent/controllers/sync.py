@@ -1,8 +1,10 @@
 import hashlib
 import hmac
 import json
+import re
+import secrets
 
-from odoo import http
+from odoo import fields, http
 from odoo.http import request
 
 
@@ -12,6 +14,77 @@ class PosLocalAgentController(http.Controller):
     Device provisioning must create the system parameter
     `pos_local_agent.<agent_id>.secret`.  The browser never receives it.
     """
+
+    @http.route(
+        "/pos_local_agent/v1/enroll",
+        type="http",
+        auth="public",
+        methods=["POST"],
+        csrf=False,
+    )
+    def enroll_agent(self):
+        try:
+            payload = json.loads(request.httprequest.get_data(cache=False))
+            pairing_code = str(payload.get("pairing_code", "")).strip()
+            device_name = str(payload.get("device_name", "")).strip()[:120]
+        except (AttributeError, TypeError, json.JSONDecodeError):
+            return request.make_json_response({"error": "Неверный формат запроса"}, status=400)
+        if not re.fullmatch(r"\d{8}", pairing_code):
+            return request.make_json_response({"error": "Код должен содержать 8 цифр"}, status=400)
+
+        token_hash = hashlib.sha256(pairing_code.encode()).hexdigest()
+        # Lock the matching row so the same one-time code cannot be consumed by
+        # two terminals concurrently.
+        request.env.cr.execute(
+            """
+            SELECT id
+              FROM pos_local_agent_enrollment
+             WHERE token_hash = %s
+               AND used_at IS NULL
+               AND expires_at > NOW()
+             FOR UPDATE SKIP LOCKED
+            """,
+            [token_hash],
+        )
+        row = request.env.cr.fetchone()
+        if not row:
+            return request.make_json_response(
+                {"error": "Код подключения неверен, уже использован или истёк"}, status=400
+            )
+
+        enrollment = request.env["pos.local.agent.enrollment"].sudo().browse(row[0])
+        config = enrollment.config_id.exists()
+        if not config:
+            return request.make_json_response({"error": "Касса Odoo не найдена"}, status=404)
+
+        agent_id = f"store-{enrollment.store_number:03d}-pos-{config.id:03d}"
+        shared_secret = secrets.token_urlsafe(32)
+        key = f"pos_local_agent.{agent_id}.secret"
+        parameter_model = request.env["ir.config_parameter"].sudo()
+        parameter = parameter_model.search([("key", "=", key)], limit=1)
+        if parameter:
+            parameter.value = shared_secret
+        else:
+            parameter_model.create({"key": key, "value": shared_secret})
+
+        enrollment.write(
+            {
+                "used_at": fields.Datetime.now(),
+                "agent_id": agent_id,
+                "device_name": device_name,
+            }
+        )
+        return request.make_json_response(
+            {
+                "ok": True,
+                "store_number": enrollment.store_number,
+                "pos_config_id": config.id,
+                "agent_id": agent_id,
+                "shared_secret": shared_secret,
+                "pos_start_path": f"/pos/ui/{config.id}/login",
+                "pos_name": config.name,
+            }
+        )
 
     @http.route(
         "/pos_local_agent/v1/pos-config",

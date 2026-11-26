@@ -1,0 +1,3 @@
+id,name,model_id,group_id/id,operation,domain
+access_pos_local_agent_enrollment_manager,pos.local.agent.enrollment manager,pos.local.agent.enrollment,point_of_sale.group_pos_manager,crud,
+access_pos_local_agent_enrollment_wizard_manager,pos.local.agent.enrollment.wizard manager,pos.local.agent.enrollment.wizard,point_of_sale.group_pos_manager,crud,

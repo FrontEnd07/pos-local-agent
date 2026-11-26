@@ -1,8 +1,8 @@
 APP := odoo-pos-agent
-VERSION ?= 0.4.2
+VERSION ?= 0.5.0
 DIST := dist
 
-.PHONY: build test deb clean
+.PHONY: build test deb usb clean
 
 build:
 	go build -trimpath -ldflags "-s -w" -o $(DIST)/$(APP) ./cmd/$(APP)
@@ -21,6 +21,17 @@ deb: build
 	sed 's/\r$$//' debian/postinst > $(DIST)/pkg/DEBIAN/postinst
 	chmod 0755 $(DIST)/pkg/DEBIAN/postinst
 	dpkg-deb --build $(DIST)/pkg $(DIST)/$(APP)_$(VERSION)_amd64.deb
+
+usb: deb
+	rm -rf $(DIST)/POS-Agent
+	mkdir -p $(DIST)/POS-Agent
+	cp $(DIST)/$(APP)_$(VERSION)_amd64.deb $(DIST)/POS-Agent/
+	cp ../usb/install.sh $(DIST)/POS-Agent/install.sh
+	cp ../usb/Установить\ POS\ Agent.desktop $(DIST)/POS-Agent/Установить\ POS\ Agent.desktop
+	cp ../kiosk/start-odoo-pos-kiosk.sh $(DIST)/POS-Agent/start-odoo-pos-kiosk.sh
+	cp ../usb/README-RU.txt $(DIST)/POS-Agent/README-RU.txt
+	chmod 0755 $(DIST)/POS-Agent/install.sh $(DIST)/POS-Agent/start-odoo-pos-kiosk.sh
+	chmod 0755 $(DIST)/POS-Agent/Установить\ POS\ Agent.desktop
 
 clean:
 	rm -rf $(DIST)

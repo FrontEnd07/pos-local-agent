@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+    <record id="view_pos_local_agent_enrollment_wizard_form" model="ir.ui.view">
+        <field name="name">pos.local.agent.enrollment.wizard.form</field>
+        <field name="model">pos.local.agent.enrollment.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Подключить кассу">
+                <group>
+                    <field name="config_id" readonly="pairing_code"/>
+                    <field name="store_number" readonly="pairing_code"/>
+                </group>
+                <group invisible="not pairing_code">
+                    <label for="pairing_code" string="Одноразовый код"/>
+                    <field name="pairing_code" class="oe_inline"/>
+                    <field name="expires_at"/>
+                    <div class="text-muted">Введите этот код в мастере на кассе. Код действует 10 минут и только один раз.</div>
+                </group>
+                <footer>
+                    <button name="action_generate_code" type="object" string="Создать код" class="btn-primary" invisible="pairing_code"/>
+                    <button string="Закрыть" special="cancel" class="btn-secondary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_pos_local_agent_enrollment_wizard" model="ir.actions.act_window">
+        <field name="name">Подключить кассу</field>
+        <field name="res_model">pos.local.agent.enrollment.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
+    <menuitem id="menu_pos_local_agent_enrollment"
+              name="Подключить кассу"
+              parent="point_of_sale.menu_point_config_product"
+              action="action_pos_local_agent_enrollment_wizard"
+              sequence="4"
+              groups="point_of_sale.group_pos_manager"/>
+</odoo>
