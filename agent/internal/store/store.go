@@ -21,11 +21,35 @@ func Open(path string) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)")
+	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=foreign_keys(ON)")
 	if err != nil {
 		return nil, err
 	}
 	s := &Store{db: db}
+	db.SetMaxOpenConns(1)
+	if _, err = db.Exec(`CREATE TABLE IF NOT EXISTS operation_queue (
+ sequence INTEGER PRIMARY KEY AUTOINCREMENT, event_uuid TEXT UNIQUE NOT NULL,
+ shift_uuid TEXT NOT NULL, kind TEXT NOT NULL, payload BLOB NOT NULL,
+ state TEXT NOT NULL DEFAULT 'pending', last_error TEXT NOT NULL DEFAULT ''
+);`); err != nil {
+		db.Close()
+		return nil, err
+	}
+	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS device_shifts (
+ uuid TEXT PRIMARY KEY, state TEXT NOT NULL CHECK(state IN ('open','closed'))
+); CREATE UNIQUE INDEX IF NOT EXISTS device_shift_one_open ON device_shifts(state) WHERE state='open';
+CREATE TABLE IF NOT EXISTS shift_events (
+ sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+ event_uuid TEXT NOT NULL UNIQUE,
+ shift_uuid TEXT NOT NULL REFERENCES device_shifts(uuid),
+ kind TEXT NOT NULL CHECK(kind IN ('open','close')),
+ payload BLOB NOT NULL,
+ state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','synced'))
+);`)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
 	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS outbox_orders (
  idempotency_key TEXT PRIMARY KEY,
  payload BLOB NOT NULL,
@@ -105,7 +129,7 @@ func (s *Store) MarkPending(ctx context.Context, key string, cause error) error 
 }
 
 func (s *Store) Counts(ctx context.Context) (map[string]int, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT state, COUNT(*) FROM outbox_orders GROUP BY state`)
+	rows, err := s.db.QueryContext(ctx, `SELECT state, COUNT(*) FROM (SELECT state FROM outbox_orders UNION ALL SELECT state FROM operation_queue) GROUP BY state`)
 	if err != nil {
 		return nil, err
 	}

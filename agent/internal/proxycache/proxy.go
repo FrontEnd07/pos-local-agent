@@ -54,12 +54,26 @@ func NewProxy(centralURL, cacheDirectory string) (*Proxy, error) {
 	return p, nil
 }
 
-func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) { p.http.ServeHTTP(w, r) }
-func (p *Proxy) Online() bool                                     { return p.online.Load() }
-func (p *Proxy) CacheEntries() int                                { return p.cache.Count() }
+func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/pos/ui") {
+		// Bootstrap embeds the current session ID. Never reuse a browser 304
+		// after closing/reopening a register; keep disk fallback for offline.
+		r.Header.Del("If-None-Match")
+		r.Header.Del("If-Modified-Since")
+		r.Header.Set("Cache-Control", "no-cache")
+	}
+	p.http.ServeHTTP(w, r)
+}
+func (p *Proxy) Online() bool      { return p.online.Load() }
+func (p *Proxy) CacheEntries() int { return p.cache.Count() }
 
 func (p *Proxy) modifyResponse(response *http.Response) error {
 	p.online.Store(true)
+	if strings.HasPrefix(response.Request.URL.Path, "/pos/ui") {
+		response.Header.Set("Cache-Control", "no-store, max-age=0")
+		response.Header.Del("ETag")
+		response.Header.Del("Last-Modified")
+	}
 	if response.Request.Method != http.MethodGet || response.StatusCode != http.StatusOK || !cacheablePath(response.Request.URL.Path) {
 		return nil
 	}
@@ -87,6 +101,9 @@ func (p *Proxy) handleProxyError(w http.ResponseWriter, r *http.Request, err err
 		if entry, cacheErr := p.cache.Get(cacheKey(r)); cacheErr == nil {
 			copyHeaders(w.Header(), entry.Header)
 			w.Header().Set("X-Odoo-POS-Agent-Cache", "HIT")
+			if strings.HasPrefix(r.URL.Path, "/pos/ui") {
+				w.Header().Set("Cache-Control", "no-store, max-age=0")
+			}
 			w.Header().Set("Content-Length", fmt.Sprint(len(entry.Body)))
 			w.WriteHeader(entry.Status)
 			_, _ = w.Write(entry.Body)

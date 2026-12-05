@@ -1,2 +1,6 @@
 *.sh text eol=lf
 Makefile text eol=lf
+agent/network/pos-lan-helper text eol=lf
+*.service text eol=lf
+*.sudoers text eol=lf
+agent/debian/postinst text eol=lf

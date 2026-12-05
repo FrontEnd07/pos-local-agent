@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+ <t t-name="pos_local_agent.ShiftDialog">
+  <Dialog title="this.props.cash ? 'Внесение / изъятие' : this.props.opening ? 'Открытие смены' : 'Закрытие смены'">
+   <p>Операция сохраняется на кассе и будет передана на сервер автоматически.</p>
+   <label class="form-label" for="shift-cash">Наличные в кассе</label>
+   <input id="shift-cash" class="form-control form-control-lg" inputmode="decimal" t-att-value="this.state.amount" t-on-input="(ev)=>this.updateField('amount',ev)"/>
+   <select t-if="this.props.cash" class="form-select mt-3" t-att-value="this.state.direction" t-on-change="(ev)=>this.updateField('direction',ev)"><option value="in">Внесение</option><option value="out">Изъятие</option></select>
+   <label class="form-label mt-3" for="shift-note">Примечание</label>
+   <textarea id="shift-note" class="form-control" t-att-value="this.state.notes" t-on-input="(ev)=>this.updateField('notes',ev)"/>
+   <p t-if="this.state.error" class="text-danger mt-3" t-out="this.state.error"/>
+   <t t-set-slot="footer">
+    <button class="btn btn-primary btn-lg" t-att-disabled="this.state.busy" t-on-click="this.confirm"><t t-out="this.props.cash ? 'Сохранить' : this.props.opening ? 'Открыть смену' : 'Закрыть смену'"/></button>
+    <button class="btn btn-secondary btn-lg" t-on-click="this.props.close">Отмена</button>
+   </t>
+  </Dialog>
+ </t>
+</templates>

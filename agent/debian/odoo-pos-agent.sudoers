@@ -1,1 +1,2 @@
 odoo-pos-agent ALL=(root) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff
+odoo-pos-agent ALL=(root) NOPASSWD: /usr/local/sbin/pos-lan-helper status, /usr/local/sbin/pos-lan-helper apply, /usr/local/sbin/pos-lan-helper confirm

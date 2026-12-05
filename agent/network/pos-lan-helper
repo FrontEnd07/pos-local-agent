@@ -1,0 +1,89 @@
+#!/usr/bin/python3
+import fcntl
+import ipaddress
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import yaml
+
+ROOT = pathlib.Path('/var/lib/pos-lan-backup')
+TARGET = pathlib.Path('/etc/netplan/00-installer-config.yaml')
+HELPER = '/usr/local/sbin/pos-lan-helper'
+
+def command(*args):
+    return subprocess.run(args, check=True, capture_output=True, text=True).stdout
+
+def atomic(path, data):
+    temporary = path.with_suffix('.tmp')
+    temporary.write_text(data)
+    temporary.chmod(0o600)
+    os.replace(temporary, path)
+
+def validate(data):
+    if data.get('mode') not in ('dhcp', 'static'):
+        raise ValueError('Выберите DHCP или статический IP')
+    if data['mode'] == 'static':
+        address = ipaddress.IPv4Interface(data['address'])
+        if address.ip.is_loopback or address.ip.is_multicast or address.ip.is_unspecified:
+            raise ValueError('Некорректный адрес кассы')
+        if data.get('gateway'):
+            gateway = ipaddress.IPv4Address(data['gateway'])
+            if gateway not in address.network:
+                raise ValueError('Шлюз должен находиться в подсети кассы')
+        for dns in data.get('dns', []):
+            ipaddress.IPv4Address(dns)
+    return data
+
+def main():
+    action = sys.argv[1]
+    ROOT.mkdir(mode=0o700, exist_ok=True)
+    with (ROOT / 'lock').open('w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        config = yaml.safe_load(TARGET.read_text())
+        eth = config['network']['ethernets']['eth0']
+        if action == 'status':
+            print(json.dumps({'mode':'dhcp' if eth.get('dhcp4') else 'static', 'address':next(iter(eth.get('addresses', [])), ''), 'gateway':eth.get('gateway4', ''), 'dns':eth.get('nameservers', {}).get('addresses', []), 'pending':(ROOT/'pending').exists()}))
+        elif action == 'apply':
+            data = validate(json.load(sys.stdin))
+            if (ROOT/'pending').exists():
+                raise ValueError('Подтвердите текущую настройку или дождитесь отката')
+            atomic(ROOT/'previous.yaml', TARGET.read_text())
+            eth['dhcp4'] = data['mode'] == 'dhcp'
+            for field in ('addresses','gateway4','routes','nameservers'):
+                eth.pop(field, None)
+            if data['mode'] == 'static':
+                eth['addresses'] = [data['address']]
+                if data.get('gateway'):
+                    eth['gateway4'] = data['gateway']
+                eth['nameservers'] = {'addresses':data.get('dns', [])}
+            atomic(TARGET, yaml.safe_dump(config))
+            try:
+                command('/usr/bin/systemd-run','--wait','--pipe','--collect','/usr/sbin/netplan','generate')
+                atomic(ROOT/'pending', '1')
+                command('/usr/bin/systemd-run','--collect','--unit=pos-lan-rollback','--on-active=90s',HELPER,'rollback')
+                command('/usr/bin/systemd-run','--collect','--unit=pos-lan-apply','--on-active=2s','/usr/sbin/netplan','apply')
+            except Exception:
+                atomic(TARGET, (ROOT/'previous.yaml').read_text())
+                (ROOT/'pending').unlink(missing_ok=True)
+                raise
+            print('{"pending":true,"rollback_seconds":90}')
+        elif action == 'confirm':
+            (ROOT/'pending').unlink(missing_ok=True)
+            command('/usr/bin/systemctl','stop','pos-lan-rollback.timer')
+            print('{"ok":true}')
+        elif action == 'rollback':
+            if (ROOT/'pending').exists():
+                atomic(TARGET, (ROOT/'previous.yaml').read_text())
+                command('/usr/sbin/netplan','apply')
+                (ROOT/'pending').unlink()
+        else:
+            raise ValueError('Unknown action')
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception as error:
+        print(json.dumps({'error':str(error)}))
+        sys.exit(1)

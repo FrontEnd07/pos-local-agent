@@ -43,7 +43,24 @@ func New(cfg config.Config, configPath string, s *store.Store, trigger func()) (
 
 func (s *Server) Run(ctx context.Context) error {
 	mux := http.NewServeMux()
+	registerLAN(mux)
 	mux.HandleFunc("GET /healthz", s.health)
+	mux.HandleFunc("GET /v1/shifts/current", s.currentShift)
+	mux.HandleFunc("POST /v1/operations", s.operation)
+	mux.HandleFunc("GET /v1/connectivity", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(s.cfg.CentralURL, "/")+"/web/static/img/favicon.ico", nil)
+		online := false
+		if err == nil {
+			resp, e := http.DefaultClient.Do(req)
+			if e == nil {
+				online = resp.StatusCode == 200
+				resp.Body.Close()
+			}
+		}
+		writeJSON(w, 200, map[string]bool{"online": online})
+	})
 	mux.HandleFunc("GET /v1/queue", s.queue)
 	mux.HandleFunc("POST /v1/orders", s.orders)
 	mux.HandleFunc("GET /v1/hardware", s.hardware)
@@ -190,6 +207,12 @@ func (s *Server) queue(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, err.Error())
 		return
 	}
+	receipts, err := s.store.PendingReceiptCount(r.Context())
+	if err != nil {
+		writeError(w, 500, err.Error())
+		return
+	}
+	counts["pending_receipts"] = receipts
 	writeJSON(w, 200, counts)
 }
 

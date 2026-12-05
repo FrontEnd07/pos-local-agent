@@ -14,6 +14,7 @@ PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
 ReadWritePaths=/var/lib/odoo-pos-agent
+ReadWritePaths=/etc/netplan /var/lib/pos-lan-backup
 
 [Install]
 WantedBy=multi-user.target

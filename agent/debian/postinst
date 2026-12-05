@@ -3,6 +3,7 @@ set -eu
 id -u odoo-pos-agent >/dev/null 2>&1 || useradd --system --home /var/lib/odoo-pos-agent --shell /usr/sbin/nologin odoo-pos-agent
 install -d -o odoo-pos-agent -g odoo-pos-agent -m 0750 /var/lib/odoo-pos-agent
 install -d -o root -g odoo-pos-agent -m 0750 /etc/odoo-pos-agent
+install -d -o root -g root -m 0700 /var/lib/pos-lan-backup
 if [ ! -f /var/lib/odoo-pos-agent/config.json ]; then
   if [ -f /etc/odoo-pos-agent/config.json ]; then
     install -m 0640 -o odoo-pos-agent -g odoo-pos-agent /etc/odoo-pos-agent/config.json /var/lib/odoo-pos-agent/config.json
@@ -12,3 +13,4 @@ if [ ! -f /var/lib/odoo-pos-agent/config.json ]; then
 fi
 systemctl daemon-reload
 systemctl enable odoo-pos-agent.service
+systemctl enable pos-lan-recovery.service

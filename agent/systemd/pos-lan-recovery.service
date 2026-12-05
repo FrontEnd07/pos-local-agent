@@ -1,0 +1,11 @@
+[Unit]
+Description=Recover unconfirmed POS LAN settings after reboot
+Before=odoo-pos-agent.service
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/pos-lan-helper rollback
+
+[Install]
+WantedBy=multi-user.target

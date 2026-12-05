@@ -15,6 +15,87 @@ class PosLocalAgentController(http.Controller):
     `pos_local_agent.<agent_id>.secret`.  The browser never receives it.
     """
 
+    @http.route('/pos_local_agent/v1/operations', type='http', auth='none', methods=['POST'], csrf=False)
+    def receive_operation(self):
+        raw = request.httprequest.get_data(cache=False)
+        agent = request.httprequest.headers.get('X-POS-Agent-ID', '')
+        parameter = request.env['ir.config_parameter'].sudo().search([
+            ('key', '=', f'pos_local_agent.{agent}.secret')], limit=1)
+        signature = request.httprequest.headers.get('X-POS-Agent-Signature', '')
+        if not parameter or not hmac.compare_digest(hmac.new(parameter.value.encode(), raw, hashlib.sha256).hexdigest(), signature):
+            return request.make_json_response({'error': 'unauthorized'}, status=401)
+        event = json.loads(raw)
+        request.update_env(user=1)
+        key, shift_uuid, kind, data = event['event_uuid'], event['shift_uuid'], event['kind'], event['payload']
+        # Serialize all operations from one terminal, including duplicate retries.
+        request.env.cr.execute('SELECT pg_advisory_xact_lock(hashtext(%s))', [agent])
+        digest = hashlib.sha256(raw).hexdigest()
+        events = request.env['pos.local.agent.event'].sudo()
+        previous = events.search([('uuid', '=', key)], limit=1)
+        if previous:
+            if previous.agent_id != agent or previous.digest != digest:
+                return request.make_json_response({'error': 'event payload conflict'}, status=409)
+            return request.make_json_response({'idempotency_key': key, 'accepted': True})
+        shifts = request.env['pos.local.agent.shift'].sudo()
+        shift = shifts.search([('uuid', '=', shift_uuid)], limit=1)
+        if kind == 'open':
+            config = request.env['pos.config'].sudo().browse(int(data['config_id'])).exists()
+            enrollment = request.env['pos.local.agent.enrollment'].sudo().search([
+                ('agent_id', '=', agent), ('config_id', '=', config.id), ('used_at', '!=', False)], limit=1)
+            if not enrollment:
+                return request.make_json_response({'error': 'device is not enrolled for this register'}, status=403)
+            if shift:
+                return request.make_json_response({'error': 'shift already exists'}, status=409)
+            session = config.current_session_id
+            if session and session.state != 'closed':
+                if session.id != data.get('session_id'):
+                    return request.make_json_response({'error': 'another session is active'}, status=409)
+            else:
+                session = request.env['pos.session'].sudo().with_company(config.company_id).create({'config_id': config.id})
+            session.with_company(config.company_id).set_opening_control(float(data.get('amount', 0)), data.get('notes', ''))
+            shifts.create({'uuid': shift_uuid, 'agent_id': agent, 'session_id': session.id})
+        else:
+            if not shift or shift.agent_id != agent:
+                return request.make_json_response({'error': 'unknown shift'}, status=409)
+            session = shift.session_id.with_company(shift.session_id.company_id)
+            if session.state != 'opened':
+                return request.make_json_response({'error': 'session is not opened'}, status=409)
+            if kind == 'order':
+                order = dict(data['order'])
+                order['session_id'] = session.id
+                model = request.env['pos.order'].sudo().with_company(session.company_id).with_context(allowed_company_ids=[session.company_id.id])
+                existing = model.search([('uuid', '=', order['uuid'])], limit=1)
+                if existing and existing.state != 'draft' and existing.session_id != session:
+                    return request.make_json_response({'error': 'receipt belongs to another shift'}, status=409)
+                if not existing or existing.state == 'draft':
+                    if existing:
+                        existing.session_id = session
+                    if order.get('amount_total') is False:
+                        # Recover snapshots from the initial offline client which
+                        # serialized before setOrderPrices(). Keep the stored
+                        # receipt immutable; calculate with Odoo's pricing engine.
+                        order['state'] = 'draft'
+                        staged = model.browse(model._process_order(order, existing))
+                        for line in staged.lines:
+                            line.write(line._compute_amount_line_all())
+                        staged._compute_prices()
+                        change = max(0, staged.currency_id.round(staged.amount_paid - staged.amount_total)) if staged.amount_total >= 0 else 0
+                        model._process_payment_lines({'amount_return': -change}, staged, session, False)
+                        staged._process_saved_order(False)
+                    else:
+                        model._process_order(order, existing)
+            elif kind == 'cash':
+                session.try_cash_in_out(data['type'], float(data['amount']), data['reason'], data.get('partner_id'))
+            elif kind == 'close':
+                session.closing_notes = data.get('notes', '')
+                result = session.close_session_from_ui({int(k): float(v) for k, v in data.get('payments', {}).items()})
+                if not result.get('status'):
+                    raise ValueError(result.get('message', 'Session closing failed'))
+            else:
+                return request.make_json_response({'error': 'unknown operation'}, status=400)
+        events.create({'uuid': key, 'agent_id': agent, 'digest': digest})
+        return request.make_json_response({'idempotency_key': key, 'accepted': True})
+
     @http.route(
         "/pos_local_agent/v1/enroll",
         type="http",

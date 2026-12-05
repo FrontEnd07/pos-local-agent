@@ -35,6 +35,10 @@ type enrollmentResponse struct {
 
 func RunSetup(ctx context.Context, configPath string, cfg config.Config) error {
 	mux := http.NewServeMux()
+	registerLAN(mux)
+	mux.HandleFunc("GET /v1/connectivity", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]bool{"online": testCentral(r.Context(), cfg.CentralURL) == nil})
+	})
 	done := make(chan struct{})
 	var finishOnce sync.Once
 
@@ -220,13 +224,15 @@ input:focus{outline:0;border-color:#f36b21}.actions{display:flex;gap:12px;margin
 @media(max-width:600px){.card{padding:26px 20px}.row{grid-template-columns:1fr}.actions{flex-direction:column}.page{padding:12px}}
 </style></head><body><div class="bar">Первоначальная настройка кассы</div><main class="page"><form class="card" id="form">
 <h1>Подключение кассы</h1><p class="hint">Создайте одноразовый код в Odoo и введите его здесь.</p>
+<div class="actions"><a href="/setup/network">Настройки LAN</a><button type="button" id="exit">Выйти из настроек</button></div>
 <label>IP или адрес сервера<input id="central" type="url" required placeholder="http://192.168.1.10:8069"></label>
 <label>Код подключения<input id="pairing" type="text" inputmode="numeric" pattern="[0-9 ]{8,10}" maxlength="9" required placeholder="1234 5678"></label>
 <div class="actions"><button class="test" type="button" id="test">Проверить связь</button><button class="save" type="submit">Сохранить и запустить кассу</button></div>
 <div class="status" id="status"></div></form></main><script>
 const form=document.querySelector('#form'),statusEl=document.querySelector('#status');
 const payload=()=>({central_url:central.value.trim(),pairing_code:pairing.value.replace(/\s/g,'')});
-fetch('/v1/setup').then(r=>r.json()).then(d=>{if(d.central_url)central.value=d.central_url}).catch(()=>{});
+let savedURL='';fetch('/v1/setup').then(r=>r.json()).then(d=>{if(d.central_url)central.value=d.central_url;savedURL=central.value}).catch(()=>{});
+document.querySelector('#exit').onclick=async()=>{if((central.value!==savedURL||pairing.value)&&!confirm('Выйти без сохранения изменений?'))return;const r=await fetch('/healthz'),d=await r.json();location.href=d.configured?d.pos_start_path:'/bootstrap'};
 async function send(url){statusEl.className='status';statusEl.textContent='Проверяем…';document.querySelectorAll('button').forEach(b=>b.disabled=true);try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload())});const data=await r.json();if(!r.ok)throw new Error(data.error||'Ошибка');statusEl.className='status ok';statusEl.textContent=url.endsWith('/test')?'Связь с сервером установлена':'Настройка сохранена. Запускаем кассу…';return data}catch(e){statusEl.className='status error';statusEl.textContent=e.message;throw e}finally{document.querySelectorAll('button').forEach(b=>b.disabled=false)}}
 test.onclick=()=>send('/v1/setup/test').catch(()=>{});form.onsubmit=async e=>{e.preventDefault();try{const d=await send('/v1/setup');setTimeout(()=>location.href=d.pos_start_path,4500)}catch{}};
 </script></body></html>`

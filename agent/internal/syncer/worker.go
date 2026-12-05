@@ -50,10 +50,14 @@ func (w *Worker) Run(ctx context.Context, every time.Duration) {
 }
 
 func (w *Worker) Drain(ctx context.Context) {
+	// Drain legacy receipts first; their sessions must not be closed early.
 	for {
 		item, err := w.store.Next(ctx)
-		if err != nil || item == nil {
+		if err != nil {
 			return
+		}
+		if item == nil {
+			break
 		}
 		if err = w.send(ctx, item.Payload, item.IdempotencyKey); err != nil {
 			_ = w.store.MarkPending(ctx, item.IdempotencyKey, err)
@@ -63,10 +67,30 @@ func (w *Worker) Drain(ctx context.Context) {
 			return
 		}
 	}
+	for {
+		op, err := w.store.FirstOperation(ctx)
+		if err != nil || op == nil {
+			return
+		}
+		body, err := json.Marshal(op)
+		if err != nil {
+			return
+		}
+		err = w.sendPath(ctx, body, op.ID, "/pos_local_agent/v1/operations")
+		if saveErr := w.store.FinishOperation(ctx, op.ID, err); saveErr != nil {
+			return
+		}
+		if err != nil {
+			return
+		}
+	}
 }
 
 func (w *Worker) send(ctx context.Context, body []byte, key string) error {
-	url := strings.TrimRight(w.cfg.CentralURL, "/") + "/pos_local_agent/v1/orders"
+	return w.sendPath(ctx, body, key, "/pos_local_agent/v1/orders")
+}
+func (w *Worker) sendPath(ctx context.Context, body []byte, key, path string) error {
+	url := strings.TrimRight(w.cfg.CentralURL, "/") + path
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return err

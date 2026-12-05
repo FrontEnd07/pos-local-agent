@@ -2,6 +2,7 @@ import { AlertDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { _t } from "@web/core/l10n/translation";
 import { patch } from "@web/core/utils/patch";
 import OrderPaymentValidation from "@point_of_sale/app/utils/order_payment_validation";
+import { ensureShift, shiftOperation, cashOnlyOffline, usesAgent } from './offline_shifts';
 
 const AGENT_URL = "http://127.0.0.1:17861";
 const AGENT_TIMEOUT_MS = 8000;
@@ -17,6 +18,18 @@ const LOCAL_AGENT_DISABLED = new URLSearchParams(window.location.search).has(
 
 async function persistPaidOrderInAgent(validation) {
     const { order, pos } = validation;
+    try {
+        for(const payment of order.payment_ids){if(!(await cashOnlyOffline(pos,payment.payment_method_id)))return false;}
+        if (!(await ensureShift(pos))) return false;
+        order.setOrderPrices();
+        const snapshot = order.serializeForORM({keepCommands:true});
+        snapshot.state='paid';snapshot.source='pos';
+        if (!agentPayloadByOrderUuid.has(order.uuid)) agentPayloadByOrderUuid.set(order.uuid,JSON.stringify(snapshot));
+        await shiftOperation(pos,'order',{order:JSON.parse(agentPayloadByOrderUuid.get(order.uuid))},order.uuid);
+        return true;
+    } catch(error) {
+        pos.dialog.add(AlertDialog,{title:'Не удалось сохранить чек',body:error.message});return false;
+    }
     // Do not mutate the in-memory draft order before the agent has committed it.
     if (!agentPayloadByOrderUuid.has(order.uuid)) {
         const serializedOrder = order.serializeForORM({ keepCommands: true });
@@ -72,16 +85,32 @@ async function persistPaidOrderInAgent(validation) {
 }
 
 patch(OrderPaymentValidation.prototype, {
+    async askBeforeValidation() {
+        if (LOCAL_AGENT_DISABLED || !usesAgent(this.pos)) return super.askBeforeValidation(...arguments);
+        try {
+            if (!(await ensureShift(this.pos))) return false;
+            for (const payment of this.order.payment_ids) {
+                if (!(await cashOnlyOffline(this.pos,payment.payment_method_id))) return false;
+            }
+            return super.askBeforeValidation(...arguments);
+        } catch (error) {
+            this.pos.dialog.add(AlertDialog,{title:'Касса недоступна',body:error.message});
+            return false;
+        }
+    },
     async finalizeValidation() {
-        if (LOCAL_AGENT_DISABLED) {
+        if (LOCAL_AGENT_DISABLED || !usesAgent(this.pos)) {
             return await super.finalizeValidation();
         }
         if (!(await persistPaidOrderInAgent(this))) {
-            return false;
+            throw new Error('Локальное сохранение чека не подтверждено');
         }
         // Keep the immutable snapshot for the lifetime of the POS page. Odoo
         // can invoke validation again after the receipt screen is already
         // shown; that retry must still send byte-for-byte identical data.
-        return await super.finalizeValidation();
+        this.order.state = 'paid';
+        this.order.source = 'pos';
+        await this.pos.data.synchronizeLocalDataInIndexedDB();
+        return await this.afterOrderValidation(false);
     },
 });
